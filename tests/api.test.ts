@@ -108,6 +108,39 @@ describe("products", () => {
     expect(res.body.message).toBe("Product not found");
   });
 
+  it("refuses an image larger than 5 MB", async () => {
+    const cookie = await signIn(ADMIN.email, ADMIN.password);
+    const big = Buffer.alloc(6 * 1024 * 1024, 1);
+
+    const res = await request(app)
+      .post("/api/products")
+      .set("Cookie", cookie)
+      .field("name", "Big")
+      .field("description", "too large")
+      .field("price", "10")
+      .field("categoryId", "1")
+      .attach("image", big, "big.png");
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain("5 MB");
+  });
+
+  it("refuses a file that is not an image", async () => {
+    const cookie = await signIn(ADMIN.email, ADMIN.password);
+
+    const res = await request(app)
+      .post("/api/products")
+      .set("Cookie", cookie)
+      .field("name", "Script")
+      .field("description", "not an image")
+      .field("price", "10")
+      .field("categoryId", "1")
+      .attach("image", Buffer.from("#!/bin/sh\necho hi"), "payload.sh");
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain("JPEG");
+  });
+
   it("refuses to create a product without an admin session", async () => {
     const res = await request(app)
       .post("/api/products")

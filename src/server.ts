@@ -39,6 +39,16 @@ export const handelAppError = () => {
   // error handler
   app.use(function (err: any, req: any, res: any, next: any) {
     console.error(err.stack);
+
+    if (err && err.name === "MulterError") {
+      const message =
+        err.code === "LIMIT_FILE_SIZE"
+          ? "Image must be 5 MB or smaller"
+          : "Only JPEG, PNG or WebP images are accepted";
+
+      return res.status(400).json({ message });
+    }
+
     res.status(500).json({ message: "Something broke!" });
   });
 };
