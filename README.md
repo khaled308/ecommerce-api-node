@@ -104,9 +104,40 @@ Two more modules are implemented and mounted but not yet part of the OpenAPI doc
 
 Authentication is a JWT stored in an httpOnly cookie. Admin routes check the role on the user record, so a normal account gets a 401 rather than a hidden button.
 
+### Admin endpoints
+
+Every route below requires the `access_token` cookie of a user whose `role` is `admin`. A normal account gets 401.
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| GET | `/api/admin/analytics/summary` | Totals for users, products, reviews, carts and coupons |
+| GET | `/api/admin/analytics/users?days=30` | Registrations per day |
+| GET | `/api/admin/analytics/carts?days=30` | Carts created per day |
+| GET | `/api/admin/analytics/top-wishlisted` | The ten products saved most often |
+| GET | `/api/admin/users` | Users, filterable by `role` and `status` |
+| PATCH | `/api/admin/users/:id` | Change a user's role or status |
+| GET | `/api/admin/products` | Products with their stock |
+| PATCH | `/api/admin/products/:id` | Change price or stock |
+| GET | `/api/admin/coupons` | Coupons |
+| GET | `/api/admin/reviews` | Reviews, newest first |
+
+## Tests
+
+The suite is integration tests with Supertest against the real Express app and a real MySQL database. It never touches the demo data: point `MYSQL_TEST_*` at a separate database and the tests create the schema themselves on every run.
+
+```bash
+MYSQL_TEST_HOST=127.0.0.1 MYSQL_TEST_PORT=3306 \
+MYSQL_TEST_USER=root MYSQL_TEST_PASSWORD= \
+MYSQL_TEST_DATABASE=ecommerce_test npm test
+```
+
+Result on 26 December 2026, against a remote MySQL instance: 14 tests, 14 passed, 87 seconds.
+
+The tests assert what they are named for: that a login response carries no password hash and the stored hash is really a bcrypt hash, that a wrong password is rejected with 400, that a missing token gets 401 on the cart and on every admin route, that a non-admin session is refused by the admin routes, that a product that does not exist returns 404, that an admin price update changes the row in the database, and that the user list ships without hashes.
+
 ## What is not built yet
 
 - **No orders and no checkout.** Carts exist, but nothing turns a cart into an order, so there is no order history, no payment and no revenue to report.
-- **No automated tests.** Every check on this project is manual, and there is no CI running anything.
+- **No CI.** The tests run locally; nothing runs them on push yet.
 - **Product images need Cloudinary credentials.** Without them, creating a product with an image fails; products without an image work fine.
 - **Password reset returns the token in the response.** No mail provider is wired up yet, so `POST /api/auth/create-reset-password-token` hands the token back in the JSON body instead of only emailing it. That means the reset flow does not prove the requester owns the inbox. With SMTP configured, the token would go out by email and never appear in a response.

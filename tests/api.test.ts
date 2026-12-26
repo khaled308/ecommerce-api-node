@@ -1,0 +1,184 @@
+import request from "supertest";
+import bcrypt from "bcrypt";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { prepareDatabase, truncateAll } from "./setup";
+
+let app: any;
+let db: any;
+
+const ADMIN = { email: "admin@test.local", password: "secret123" };
+const BUYER = { email: "buyer@test.local", password: "secret123" };
+
+// Fixtures go in with plain SQL and the assertions read the API, so a test can
+// never pass because two copies of the same model agree with each other.
+async function seedFixtures() {
+  await truncateAll(db);
+
+  await db.query("INSERT INTO categories (name, created_at, updated_at) VALUES ('Phones', NOW(), NOW())");
+  await db.query(
+    `INSERT INTO products (name, description, price, stock, image, category_id, created_at, updated_at)
+     VALUES ('Test Phone', 'A phone used by the tests', 250, 4, 'https://example.com/phone.png', 1, NOW(), NOW())`
+  );
+
+  const hash = bcrypt.hashSync(ADMIN.password, 10);
+  await db.query(
+    `INSERT INTO users (name, email, password, role, status, created_at, updated_at)
+     VALUES ('Admin', ?, ?, 'admin', 'active', NOW(), NOW()), ('Buyer', ?, ?, 'user', 'active', NOW(), NOW())`,
+    { replacements: [ADMIN.email, hash, BUYER.email, hash] }
+  );
+}
+
+async function signIn(email: string, password: string) {
+  const res = await request(app).post("/api/auth/login").send({ email, password });
+  const cookie = res.headers["set-cookie"];
+  return Array.isArray(cookie) ? cookie[0] : cookie;
+}
+
+beforeAll(async () => {
+  db = await prepareDatabase();
+
+  const server = await import("../src/server");
+  app = server.default;
+  server.handelAppError();
+});
+
+beforeEach(async () => {
+  await seedFixtures();
+});
+
+afterAll(async () => {
+  await db.close();
+});
+
+describe("auth", () => {
+  it("registers a user and never returns the password hash", async () => {
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({ name: "New", email: "new@test.local", password: "secret123" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.email).toBe("new@test.local");
+    expect(res.body.password).toBeUndefined();
+
+    const [rows]: any = await db.query("SELECT password FROM users WHERE email = 'new@test.local'");
+    expect(rows[0].password).not.toBe("secret123");
+    expect(rows[0].password.startsWith("$2")).toBe(true);
+  });
+
+  it("signs a user in and sets an access_token cookie without leaking the hash", async () => {
+    const res = await request(app).post("/api/auth/login").send(BUYER);
+
+    expect(res.status).toBe(200);
+    expect(res.body.email).toBe(BUYER.email);
+    expect(res.body.password).toBeUndefined();
+    expect(String(res.headers["set-cookie"])).toContain("access_token=");
+  });
+
+  it("rejects a wrong password", async () => {
+    const res = await request(app)
+      .post("/api/auth/login")
+      .send({ email: BUYER.email, password: "wrong-password" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBeDefined();
+  });
+});
+
+describe("products", () => {
+  it("lists the products that exist", async () => {
+    const res = await request(app).get("/api/products");
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0].name).toBe("Test Phone");
+  });
+
+  it("returns one product by id", async () => {
+    const res = await request(app).get("/api/products/1");
+
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(1);
+    expect(Number(res.body.price)).toBe(250);
+  });
+
+  it("answers 404 for a product that does not exist", async () => {
+    const res = await request(app).get("/api/products/999999");
+
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe("Product not found");
+  });
+
+  it("refuses to create a product without an admin session", async () => {
+    const res = await request(app)
+      .post("/api/products")
+      .send({ name: "Nope", description: "no", price: 1, categoryId: 1 });
+
+    expect(res.status).toBe(401);
+    expect(res.body.message).toBe("Unauthorized");
+  });
+});
+
+describe("protected routes", () => {
+  it("refuses the cart without a token", async () => {
+    const res = await request(app).get("/api/cart");
+
+    expect(res.status).toBe(401);
+    expect(res.body.message).toBe("Unauthorized");
+  });
+
+  it("serves the cart to a signed-in user", async () => {
+    const cookie = await signIn(BUYER.email, BUYER.password);
+    const res = await request(app).get("/api/cart").set("Cookie", cookie);
+
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("admin", () => {
+  it("refuses admin analytics without a session", async () => {
+    const res = await request(app).get("/api/admin/analytics/summary");
+
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses admin analytics to a non-admin session", async () => {
+    const cookie = await signIn(BUYER.email, BUYER.password);
+    const res = await request(app).get("/api/admin/analytics/summary").set("Cookie", cookie);
+
+    expect(res.status).toBe(401);
+  });
+
+  it("reports counts to an admin session", async () => {
+    const cookie = await signIn(ADMIN.email, ADMIN.password);
+    const res = await request(app).get("/api/admin/analytics/summary").set("Cookie", cookie);
+
+    expect(res.status).toBe(200);
+    expect(res.body.products).toBe(1);
+    expect(res.body.users).toBe(2);
+  });
+
+  it("updates a product price and stock as admin", async () => {
+    const cookie = await signIn(ADMIN.email, ADMIN.password);
+
+    const res = await request(app)
+      .patch("/api/admin/products/1")
+      .set("Cookie", cookie)
+      .send({ price: 199, stock: 9 });
+
+    expect(res.status).toBe(200);
+    expect(Number(res.body.price)).toBe(199);
+
+    const [rows]: any = await db.query("SELECT price, stock FROM products WHERE id = 1");
+    expect(Number(rows[0].price)).toBe(199);
+    expect(Number(rows[0].stock)).toBe(9);
+  });
+
+  it("lists users without a password hash", async () => {
+    const cookie = await signIn(ADMIN.email, ADMIN.password);
+    const res = await request(app).get("/api/admin/users").set("Cookie", cookie);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.length).toBe(2);
+    expect(res.body.data[0].password).toBeUndefined();
+  });
+});
