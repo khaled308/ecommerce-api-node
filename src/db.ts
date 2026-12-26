@@ -9,6 +9,7 @@ const sequelize = new Sequelize({
   password: config.mysqlPassword,
   database: config.mysqlDatabase,
   logging: false,
+  pool: { max: 1, min: 0, idle: 10000, acquire: 30000 },
 });
 
 export default sequelize;

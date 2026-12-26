@@ -14,9 +14,7 @@ class ProductService {
 
   async getProducts() {
     try {
-      const products = await Product.findAll({
-        include: ["category"],
-      });
+      const products = await Product.findAll();
 
       return products;
     } catch (error) {
@@ -26,9 +24,7 @@ class ProductService {
 
   async getProduct(id: number) {
     try {
-      const product = await Product.findByPk(id, {
-        include: ["category"],
-      });
+      const product = await Product.findByPk(id);
 
       return product;
     } catch (error) {
@@ -41,9 +37,7 @@ class ProductService {
       await Product.update(data, {
         where: { id },
       });
-      const product = await Product.findByPk(id, {
-        include: ["category"],
-      });
+      const product = await Product.findByPk(id);
       return product;
     } catch (error) {
       console.log(error);

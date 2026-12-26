@@ -7,7 +7,8 @@
     "dev": "nodemon --exec ts-node src/app.ts",
     "migrate": "node migrate.js",
     "migrate:undo": "for module in ./src/components/*; do sequelize db:migrate:undo --migrations-path \"$module/database/migrations\"; done",
-    "seed": "node seed.js"
+    "seed": "node seed.js",
+    "build": "tsc"
   },
   "keywords": [],
   "author": "",
@@ -45,5 +46,8 @@
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.0",
     "yamljs": "^0.3.0"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }
