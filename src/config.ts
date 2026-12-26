@@ -25,6 +25,7 @@ export default {
   mailFrom: process.env.MAIL_FROM_ADDRESS!,
   mailFromName: process.env.MAIL_FROM_NAME!,
   mailEncryption: process.env.MAIL_ENCRYPTION!,
+  resendApiKey: process.env.RESEND_API_KEY,
   // website url
   websiteURL: process.env.WEBSITE_URL!,
 };

@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import authService from "../services/authService";
-import sendEmail from "../../../shared/services/sendEmail";
+import mailer from "../../../shared/mail/defaultMailer";
 import config from "../../../config";
 
 class AuthController {
@@ -54,11 +54,12 @@ class AuthController {
       const token = await authService.createResetPasswordTokenService({
         email,
       });
-      sendEmail(
-        email,
-        "Reset Password",
-        `<a href="${config.websiteURL}/reset-password/${token.resetPasswordToken}">Reset Password</a>`
-      );
+      void mailer
+        .sendPasswordReset(email, {
+          name: "there",
+          resetUrl: `${config.websiteURL}/reset-password/${token.resetPasswordToken}`,
+        })
+        .catch((err) => console.log("reset email failed", err));
 
       return res.status(200).json(token);
     } catch (err) {
