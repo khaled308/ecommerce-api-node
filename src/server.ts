@@ -43,7 +43,7 @@ export const handelAppError = () => {
     if (err && err.name === "MulterError") {
       const message =
         err.code === "LIMIT_FILE_SIZE"
-          ? "Image must be 5 MB or smaller"
+          ? "Image must be 4 MB or smaller"
           : "Only JPEG, PNG or WebP images are accepted";
 
       return res.status(400).json({ message });

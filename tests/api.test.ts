@@ -108,7 +108,7 @@ describe("products", () => {
     expect(res.body.message).toBe("Product not found");
   });
 
-  it("refuses an image larger than 5 MB", async () => {
+  it("refuses an image larger than 4 MB", async () => {
     const cookie = await signIn(ADMIN.email, ADMIN.password);
     const big = Buffer.alloc(6 * 1024 * 1024, 1);
 
@@ -122,7 +122,7 @@ describe("products", () => {
       .attach("image", big, "big.png");
 
     expect(res.status).toBe(400);
-    expect(res.body.message).toContain("5 MB");
+    expect(res.body.message).toContain("4 MB");
   });
 
   it("refuses a file that is not an image", async () => {
