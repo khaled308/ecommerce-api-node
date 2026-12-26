@@ -184,6 +184,12 @@ describe("paymob webhook", () => {
     expect(Number(rows[0].total)).toBe(1);
   });
 
+  it("refuses to start a payment without a session", async () => {
+    const res = await request(app).post("/api/payments/orders/1/pay").send({});
+
+    expect(res.status).toBe(401);
+  });
+
   it("refuses a callback for an order reference it never started", async () => {
     const body = callbackBody({ order: { id: 555555 } });
 

@@ -7,6 +7,63 @@ import { defaultPaymentProvider } from "../../../shared/payments";
 const provider = defaultPaymentProvider;
 
 class PaymentController {
+  // Starts a payment for an order the caller owns. The amount comes from the
+  // stored order, never from the request.
+  async start(req: Request, res: Response) {
+    const userId = Number((req.body as any).userId);
+    const orderId = Number(req.params.id);
+
+    const order = await Order.findByPk(orderId);
+    if (!order || Number(order.get("userId")) !== userId) {
+      return res.status(404).json({ message: "Order not found" });
+    }
+
+    const status = String(order.get("status"));
+    if (status !== "pending") {
+      return res.status(409).json({ message: `An order that is ${status} cannot be paid` });
+    }
+
+    const total = Number(order.get("total"));
+    const amountCents = Math.round(total * 100);
+
+    try {
+      const intent = await provider.createIntent({
+        orderId,
+        amountCents,
+        currency: "EGP",
+        customer: {
+          firstName: String((req.body as any).firstName || "Customer"),
+          lastName: String((req.body as any).lastName || "Name"),
+          email: String((req.body as any).email || ""),
+          phone: String((req.body as any).phone || ""),
+        },
+        items: [{ name: `Order ${orderId}`, amountCents, quantity: 1 }],
+      });
+
+      await PaymentEvent.create({
+        provider: provider.name,
+        providerOrderId: intent.providerOrderId,
+        providerTransactionId: null,
+        orderId,
+        amountCents,
+        status: "initiated",
+      });
+
+      return res.status(201).json({
+        provider: provider.name,
+        providerOrderId: intent.providerOrderId,
+        iframeUrl: intent.iframeUrl,
+      });
+    } catch (error) {
+      // No keys configured, or the provider refused: say so plainly instead of
+      // pretending a payment exists.
+      return res.status(502).json({
+        message: "The payment provider could not start this payment",
+        detail: (error as Error).message,
+      });
+    }
+  }
+
   // Paymob calls this. Nothing here trusts the body: the signature is checked
   // first, and the order it refers to is found by the provider order id that the
   // signature covers, never by a value the caller could edit freely.
