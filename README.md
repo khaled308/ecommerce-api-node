@@ -139,5 +139,5 @@ The tests assert what they are named for: that a login response carries no passw
 
 - **No orders and no checkout.** Carts exist, but nothing turns a cart into an order, so there is no order history, no payment and no revenue to report.
 - **No CI.** The tests run locally; nothing runs them on push yet.
-- **Product images need Cloudinary credentials.** Without them, creating a product with an image fails; products without an image work fine.
+- **Product images need Cloudinary credentials.** Without them, creating a product with an image fails; products without an image work fine. Uploads are limited to 4 MB and to JPEG, PNG or WebP; anything else is refused with a 400 before it reaches storage. On the hosted demo the platform caps a request body at 4.5 MB, so a very large upload is refused by the host before the application sees it.
 - **Password reset returns the token in the response.** No mail provider is wired up yet, so `POST /api/auth/create-reset-password-token` hands the token back in the JSON body instead of only emailing it. That means the reset flow does not prove the requester owns the inbox. With SMTP configured, the token would go out by email and never appear in a response.
