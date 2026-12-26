@@ -1,5 +1,31 @@
 import { Request, Response } from "express";
 import orderService from "../services/orderService";
+import User from "../../user/models/User";
+import defaultMailer from "../../../shared/mail/defaultMailer";
+
+// Sending the receipt is a courtesy after the money-side work is committed:
+// a mail failure is logged and never rolls the order back.
+async function sendConfirmation(
+  userId: number,
+  order: any,
+  lines: { name: string; quantity: number; price: number }[]
+) {
+  try {
+    const user = await User.findByPk(userId);
+    if (!user) return;
+    const email = String(user.get("email") || "");
+    if (!email) return;
+
+    await defaultMailer.sendOrderConfirmation(email, {
+      orderId: Number(order.get("id")),
+      customerName: String(user.get("name") || "there"),
+      total: Number(order.get("total")),
+      lines,
+    });
+  } catch (error) {
+    console.error("order confirmation mail failed:", (error as Error).message);
+  }
+}
 
 class OrderController {
   async create(req: Request, res: Response) {
@@ -26,7 +52,8 @@ class OrderController {
     }
 
     try {
-      const order = await orderService.createOrder(userId, lines);
+      const { order, lines: orderLines } = await orderService.createOrder(userId, lines);
+      await sendConfirmation(userId, order, orderLines);
       return res.status(201).json(order);
     } catch (err) {
       const { message = "something went wrong", statusCode = 500 } = err as {

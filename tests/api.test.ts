@@ -1,10 +1,24 @@
 import request from "supertest";
 import bcrypt from "bcrypt";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareDatabase, truncateAll } from "./setup";
 
 let app: any;
 let db: any;
+
+// The order flow sends a receipt through the mail module. Recording what it was
+// asked to send proves the app chose the right message; nothing leaves the process.
+const { sentOrderMails } = vi.hoisted(() => ({ sentOrderMails: [] as any[] }));
+
+vi.mock("../src/shared/mail/defaultMailer", () => ({
+  default: {
+    transport: { name: "recording", send: async () => {} },
+    sendOrderConfirmation: async (to: string, data: any) => {
+      sentOrderMails.push({ to, ...data });
+    },
+    sendPasswordReset: async () => {},
+  },
+}));
 
 const ADMIN = { email: "admin@test.local", password: "secret123" };
 const BUYER = { email: "buyer@test.local", password: "secret123" };
@@ -237,6 +251,23 @@ describe("orders", () => {
     expect(items).toHaveLength(1);
     expect(Number(items[0].quantity)).toBe(2);
     expect(Number(items[0].unit_price)).toBe(250);
+  });
+
+  it("emails the buyer a confirmation for the order that was committed", async () => {
+    const cookie = await signIn(BUYER.email, BUYER.password);
+    sentOrderMails.length = 0;
+
+    const res = await request(app)
+      .post("/api/orders")
+      .set("Cookie", cookie)
+      .send({ items: [{ productId: 1, quantity: 2 }] });
+
+    expect(res.status).toBe(201);
+    expect(sentOrderMails).toHaveLength(1);
+    expect(sentOrderMails[0].to).toBe(BUYER.email);
+    expect(sentOrderMails[0].orderId).toBe(res.body.id);
+    expect(Number(sentOrderMails[0].total)).toBe(500);
+    expect(sentOrderMails[0].lines).toEqual([{ name: "Test Phone", quantity: 2, price: 250 }]);
   });
 
   it("refuses an order for more units than exist and creates nothing", async () => {

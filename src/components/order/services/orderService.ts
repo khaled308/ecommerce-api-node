@@ -24,6 +24,7 @@ class OrderService {
     return sequelize.transaction(async (transaction) => {
       let total = 0;
       const items: { productId: number; quantity: number; unitPrice: number }[] = [];
+      const names: Record<number, string> = {};
 
       for (const line of lines) {
         const product = await Product.findByPk(line.productId, {
@@ -54,7 +55,9 @@ class OrderService {
 
         await product.update({ stock: stock - line.quantity }, { transaction });
 
-        items.push({ productId: Number(product.get("id")), quantity: line.quantity, unitPrice });
+        const productId = Number(product.get("id"));
+        names[productId] = String(product.get("name"));
+        items.push({ productId, quantity: line.quantity, unitPrice });
       }
 
       const order = await Order.create(
@@ -67,7 +70,16 @@ class OrderService {
         { transaction }
       );
 
-      return order;
+      // The controller needs the readable lines to build the confirmation mail,
+      // so the committed order travels with them.
+      return {
+        order,
+        lines: items.map((item) => ({
+          name: names[item.productId],
+          quantity: item.quantity,
+          price: item.unitPrice,
+        })),
+      };
     });
   }
 
