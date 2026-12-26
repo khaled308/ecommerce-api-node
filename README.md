@@ -95,6 +95,8 @@ The OpenAPI document covers 13 paths:
 | DELETE | `/api/wishlist` | Clear the wishlist |
 | GET | `/api/health` | Process health check |
 
+`GET /` redirects to `/api-docs/`, so the bare host opens the documentation.
+
 Two more modules are implemented and mounted but not yet part of the OpenAPI document:
 
 | Method | Path | What it does |

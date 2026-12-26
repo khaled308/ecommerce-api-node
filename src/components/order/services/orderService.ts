@@ -1,0 +1,105 @@
+import sequelize from "../../../db";
+import Product from "../../product/models/Product";
+import Order from "../models/Order";
+import OrderItem from "../models/OrderItem";
+
+export const ALLOWED_TRANSITIONS: Record<string, string[]> = {
+  pending: ["paid", "cancelled"],
+  paid: ["shipped", "cancelled"],
+  shipped: ["delivered"],
+  delivered: [],
+  cancelled: [],
+};
+
+export interface OrderLine {
+  productId: number;
+  quantity: number;
+}
+
+class OrderService {
+  // The total is never taken from the client and stock is decremented inside
+  // the same transaction that creates the order, with the product row locked,
+  // so two buyers cannot take the same last unit.
+  async createOrder(userId: number, lines: OrderLine[]) {
+    return sequelize.transaction(async (transaction) => {
+      let total = 0;
+      const items: { productId: number; quantity: number; unitPrice: number }[] = [];
+
+      for (const line of lines) {
+        const product = await Product.findByPk(line.productId, {
+          transaction,
+          lock: transaction.LOCK.UPDATE,
+        });
+
+        if (!product) {
+          const error: any = new Error(`Product ${line.productId} not found`);
+          error.statusCode = 404;
+          throw error;
+        }
+
+        // Read through get(): the model declares class fields that shadow the
+        // Sequelize getters, so product.stock and product.price come back
+        // undefined on an instance fetched here.
+        const stock = Number(product.get("stock"));
+        const price = Number(product.get("price"));
+
+        if (stock < line.quantity) {
+          const error: any = new Error(`Not enough stock for ${product.get("name")}`);
+          error.statusCode = 400;
+          throw error;
+        }
+
+        const unitPrice = price;
+        total += unitPrice * line.quantity;
+
+        await product.update({ stock: stock - line.quantity }, { transaction });
+
+        items.push({ productId: Number(product.get("id")), quantity: line.quantity, unitPrice });
+      }
+
+      const order = await Order.create(
+        { userId, status: "pending", total: Number(total.toFixed(2)) },
+        { transaction }
+      );
+
+      await OrderItem.bulkCreate(
+        items.map((item) => ({ ...item, orderId: order.id })),
+        { transaction }
+      );
+
+      return order;
+    });
+  }
+
+  async listForUser(userId: number) {
+    return Order.findAll({
+      where: { userId },
+      include: [{ model: OrderItem, as: "items" }],
+      order: [["createdAt", "DESC"]],
+    });
+  }
+
+  async getForUser(userId: number, id: number) {
+    return Order.findOne({
+      where: { id, userId },
+      include: [{ model: OrderItem, as: "items" }],
+    });
+  }
+
+  async changeStatus(id: number, status: string) {
+    const order = await Order.findByPk(id);
+    if (!order) return { error: "not_found" as const };
+
+    const allowed = ALLOWED_TRANSITIONS[order.status] || [];
+    if (!allowed.includes(status)) {
+      return { error: "invalid_transition" as const, allowed };
+    }
+
+    order.set("status", status);
+    await order.save();
+
+    return { order };
+  }
+}
+
+export default new OrderService();

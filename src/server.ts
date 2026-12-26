@@ -9,6 +9,7 @@ import wishlistRoutes from "./components/wishlist/routes/wishlistRoutes";
 import couponRoutes from "./components/coupon/routes/couponRoutes";
 import cartRoutes from "./components/cart/routes/cartRoutes";
 import adminRoutes from "./components/admin/routes/adminRoutes";
+import orderRoutes from "./components/order/routes/orderRoutes";
 
 const app = express();
 
@@ -29,6 +30,7 @@ app.use("/api/wishlist", wishlistRoutes);
 app.use("/api/coupons", couponRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/orders", orderRoutes);
 
 export const handelAppError = () => {
   // catch 404 and forward to error handler

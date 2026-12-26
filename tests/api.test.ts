@@ -215,3 +215,126 @@ describe("admin", () => {
     expect(res.body.data[0].password).toBeUndefined();
   });
 });
+
+describe("orders", () => {
+  it("creates an order with a server-computed total and decrements stock", async () => {
+    const cookie = await signIn(BUYER.email, BUYER.password);
+
+    const res = await request(app)
+      .post("/api/orders")
+      .set("Cookie", cookie)
+      .send({ items: [{ productId: 1, quantity: 2 }], total: 1 });
+
+    expect(res.status).toBe(201);
+    expect(Number(res.body.total)).toBe(500);
+
+    const [products]: any = await db.query("SELECT stock FROM products WHERE id = 1");
+    expect(Number(products[0].stock)).toBe(2);
+
+    const [items]: any = await db.query("SELECT quantity, unit_price FROM order_items WHERE order_id = ?", {
+      replacements: [res.body.id],
+    });
+    expect(items).toHaveLength(1);
+    expect(Number(items[0].quantity)).toBe(2);
+    expect(Number(items[0].unit_price)).toBe(250);
+  });
+
+  it("refuses an order for more units than exist and creates nothing", async () => {
+    const cookie = await signIn(BUYER.email, BUYER.password);
+
+    const res = await request(app)
+      .post("/api/orders")
+      .set("Cookie", cookie)
+      .send({ items: [{ productId: 1, quantity: 99 }] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain("stock");
+
+    const [orders]: any = await db.query("SELECT COUNT(*) AS total FROM orders");
+    expect(Number(orders[0].total)).toBe(0);
+
+    const [products]: any = await db.query("SELECT stock FROM products WHERE id = 1");
+    expect(Number(products[0].stock)).toBe(4);
+  });
+
+  it("lets only one of two simultaneous buyers take the last unit", async () => {
+    await db.query("UPDATE products SET stock = 1 WHERE id = 1");
+    const cookie = await signIn(BUYER.email, BUYER.password);
+
+    const place = () =>
+      request(app)
+        .post("/api/orders")
+        .set("Cookie", cookie)
+        .send({ items: [{ productId: 1, quantity: 1 }] });
+
+    const [first, second] = await Promise.all([place(), place()]);
+    const statuses = [first.status, second.status].sort();
+
+    expect(statuses).toEqual([201, 400]);
+
+    const [products]: any = await db.query("SELECT stock FROM products WHERE id = 1");
+    expect(Number(products[0].stock)).toBe(0);
+
+    const [orders]: any = await db.query("SELECT COUNT(*) AS total FROM orders");
+    expect(Number(orders[0].total)).toBe(1);
+  });
+
+  it("refuses an order without a session", async () => {
+    const res = await request(app)
+      .post("/api/orders")
+      .send({ items: [{ productId: 1, quantity: 1 }] });
+
+    expect(res.status).toBe(401);
+  });
+
+  it("rejects an order line with a zero quantity", async () => {
+    const cookie = await signIn(BUYER.email, BUYER.password);
+    const res = await request(app)
+      .post("/api/orders")
+      .set("Cookie", cookie)
+      .send({ items: [{ productId: 1, quantity: 0 }] });
+
+    expect(res.status).toBe(400);
+  });
+
+  it("moves an order through a valid transition and refuses an invalid one", async () => {
+    const buyerCookie = await signIn(BUYER.email, BUYER.password);
+    const created = await request(app)
+      .post("/api/orders")
+      .set("Cookie", buyerCookie)
+      .send({ items: [{ productId: 1, quantity: 1 }] });
+
+    const adminCookie = await signIn(ADMIN.email, ADMIN.password);
+
+    const paid = await request(app)
+      .patch(`/api/orders/${created.body.id}/status`)
+      .set("Cookie", adminCookie)
+      .send({ status: "paid" });
+
+    expect(paid.status).toBe(200);
+    expect(paid.body.status).toBe("paid");
+
+    const backwards = await request(app)
+      .patch(`/api/orders/${created.body.id}/status`)
+      .set("Cookie", adminCookie)
+      .send({ status: "pending" });
+
+    expect(backwards.status).toBe(400);
+  });
+
+  it("shows a buyer only their own orders", async () => {
+    const buyerCookie = await signIn(BUYER.email, BUYER.password);
+    const adminCookie = await signIn(ADMIN.email, ADMIN.password);
+
+    await request(app)
+      .post("/api/orders")
+      .set("Cookie", buyerCookie)
+      .send({ items: [{ productId: 1, quantity: 1 }] });
+
+    const asBuyer = await request(app).get("/api/orders").set("Cookie", buyerCookie);
+    const asAdmin = await request(app).get("/api/orders").set("Cookie", adminCookie);
+
+    expect(asBuyer.body.data).toHaveLength(1);
+    expect(asAdmin.body.data).toHaveLength(0);
+  });
+});

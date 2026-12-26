@@ -17,6 +17,8 @@ process.env.MYSQL_DATABASE = TEST_DB;
 process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret";
 
 const TABLES = [
+  "order_items",
+  "orders",
   "cart_items",
   "carts",
   "wishlist_items",
@@ -38,7 +40,7 @@ export async function prepareDatabase(): Promise<Sequelize> {
   await dropAll(db);
 
   const queryInterface = db.getQueryInterface();
-  const components = ["category", "product", "user", "review", "wishlist", "coupon", "cart"];
+  const components = ["category", "product", "user", "review", "wishlist", "coupon", "cart", "order"];
 
   for (const component of components) {
     const dir = path.join(__dirname, "..", "src", "components", component, "database", "migrations");
