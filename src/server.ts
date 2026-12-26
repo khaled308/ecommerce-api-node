@@ -10,6 +10,7 @@ import couponRoutes from "./components/coupon/routes/couponRoutes";
 import cartRoutes from "./components/cart/routes/cartRoutes";
 import adminRoutes from "./components/admin/routes/adminRoutes";
 import orderRoutes from "./components/order/routes/orderRoutes";
+import paymentRoutes from "./components/payment/routes/paymentRoutes";
 
 const app = express();
 
@@ -31,6 +32,7 @@ app.use("/api/coupons", couponRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/payments", paymentRoutes);
 
 export const handelAppError = () => {
   // catch 404 and forward to error handler

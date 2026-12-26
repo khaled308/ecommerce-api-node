@@ -26,6 +26,11 @@ export default {
   mailFromName: process.env.MAIL_FROM_NAME!,
   mailEncryption: process.env.MAIL_ENCRYPTION!,
   resendApiKey: process.env.RESEND_API_KEY,
+  // payments (Paymob)
+  paymobApiKey: process.env.PAYMOB_API_KEY,
+  paymobIntegrationId: process.env.PAYMOB_INTEGRATION_ID,
+  paymobIframeId: process.env.PAYMOB_IFRAME_ID,
+  paymobHmacSecret: process.env.PAYMOB_HMAC_SECRET,
   // website url
   websiteURL: process.env.WEBSITE_URL!,
 };

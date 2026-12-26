@@ -15,8 +15,10 @@ process.env.MYSQL_USER = TEST_USER as string;
 process.env.MYSQL_PASSWORD = TEST_PASSWORD as string;
 process.env.MYSQL_DATABASE = TEST_DB;
 process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret";
+process.env.PAYMOB_HMAC_SECRET = process.env.PAYMOB_HMAC_SECRET || "test-hmac-secret";
 
 const TABLES = [
+  "payment_events",
   "order_items",
   "orders",
   "cart_items",
@@ -40,7 +42,7 @@ export async function prepareDatabase(): Promise<Sequelize> {
   await dropAll(db);
 
   const queryInterface = db.getQueryInterface();
-  const components = ["category", "product", "user", "review", "wishlist", "coupon", "cart", "order"];
+  const components = ["category", "product", "user", "review", "wishlist", "coupon", "cart", "order", "payment"];
 
   for (const component of components) {
     const dir = path.join(__dirname, "..", "src", "components", component, "database", "migrations");

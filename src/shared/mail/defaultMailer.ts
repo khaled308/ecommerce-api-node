@@ -18,8 +18,17 @@ const smtpTransport: MailTransport = {
   },
 };
 
-const defaultMailer = config.resendApiKey
-  ? createMailer(resendTransport(config.resendApiKey, config.mailFrom || "onboarding@resend.dev"))
-  : createMailer(smtpTransport);
+// Under test nothing leaves the process: an SMTP attempt there would only wait
+// for a timeout the suite does not need.
+const noopTransport: MailTransport = {
+  name: "noop",
+  async send() {},
+};
+
+const defaultMailer = process.env.NODE_ENV === "test"
+  ? createMailer(noopTransport)
+  : config.resendApiKey
+    ? createMailer(resendTransport(config.resendApiKey, config.mailFrom || "onboarding@resend.dev"))
+    : createMailer(smtpTransport);
 
 export default defaultMailer;
