@@ -1,7 +1,14 @@
 import { Request, Response } from "express";
-import orderService from "../services/orderService";
+import orderService, { OrderLine } from "../services/orderService";
+import idempotencyService, { StoredResponse } from "../services/idempotencyService";
 import User from "../../user/models/User";
 import defaultMailer from "../../../shared/mail/defaultMailer";
+
+const IDEMPOTENCY_HEADER = "Idempotency-Key";
+// 8 characters is short enough to type by hand and long enough that a client
+// generating keys at random will not collide; anything longer is truncated by
+// the column anyway.
+const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,255}$/;
 
 // Sending the receipt is a courtesy after the money-side work is committed:
 // a mail failure is logged and never rolls the order back.
@@ -29,14 +36,14 @@ async function sendConfirmation(
 
 class OrderController {
   async create(req: Request, res: Response) {
-    const userId = (req.body as any).userId;
+    const userId = Number((req.body as any).userId);
     const items = (req.body as any).items;
 
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ message: "An order needs at least one item" });
     }
 
-    const lines = [];
+    const lines: OrderLine[] = [];
     for (const item of items) {
       const productId = Number(item.productId);
       const quantity = Number(item.quantity);
@@ -51,18 +58,55 @@ class OrderController {
       lines.push({ productId, quantity });
     }
 
-    try {
-      const { order, lines: orderLines } = await orderService.createOrder(userId, lines);
-      await sendConfirmation(userId, order, orderLines);
-      return res.status(201).json(order);
-    } catch (err) {
-      const { message = "something went wrong", statusCode = 500 } = err as {
-        message?: string;
-        statusCode?: number;
-      };
+    const key = req.header(IDEMPOTENCY_HEADER);
 
-      return res.status(statusCode).json({ message });
+    // Without the header the endpoint keeps its old contract: one call, one order.
+    if (!key) {
+      return respond(res, await placeOrder(userId, lines));
     }
+
+    if (!IDEMPOTENCY_KEY_PATTERN.test(key)) {
+      return res.status(400).json({
+        message:
+          "Idempotency-Key must be 8 to 255 characters of letters, digits, dot, dash, underscore or colon",
+      });
+    }
+
+    // The key is claimed before any work starts. The insert is the lock, so a
+    // retry that arrives while the first request is still running cannot create
+    // a second order even though it reached this line at the same moment.
+    const requestHash = idempotencyService.fingerprint(userId, lines);
+    const claim = await idempotencyService.begin(userId, key, requestHash);
+
+    if (claim.state === "mismatch") {
+      return res.status(422).json({
+        message: "This Idempotency-Key was already used for a different request",
+      });
+    }
+
+    if (claim.state === "in_flight") {
+      res.set("Retry-After", "1");
+      return res.status(409).json({
+        message: "A request with this Idempotency-Key is still in progress",
+      });
+    }
+
+    if (claim.state === "replay") {
+      res.set("Idempotency-Replayed", "true");
+      return res.status(claim.response.statusCode).json(claim.response.body);
+    }
+
+    const result = await placeOrder(userId, lines);
+
+    if (result.statusCode < 300) {
+      await idempotencyService.complete(userId, key, result);
+    } else {
+      // Nothing was created, so the key is handed back: the client's retry gets
+      // a real attempt instead of a replay of the failure.
+      await idempotencyService.release(userId, key);
+    }
+
+    return respond(res, result);
   }
 
   async list(req: Request, res: Response) {
@@ -100,6 +144,30 @@ class OrderController {
 
     return res.json(result.order);
   }
+
+}
+
+// The one place an order is created, whether or not the caller sent a key. It
+// answers with the status and body instead of writing them, so the same result
+// can be stored and replayed later.
+async function placeOrder(userId: number, lines: OrderLine[]): Promise<StoredResponse> {
+  try {
+    const { order, lines: orderLines } = await orderService.createOrder(userId, lines);
+    await sendConfirmation(userId, order, orderLines);
+
+    return { statusCode: 201, body: order.toJSON() };
+  } catch (err) {
+    const { message = "something went wrong", statusCode = 500 } = err as {
+      message?: string;
+      statusCode?: number;
+    };
+
+    return { statusCode, body: { message } };
+  }
+}
+
+function respond(res: Response, result: StoredResponse) {
+  return res.status(result.statusCode).json(result.body);
 }
 
 export default new OrderController();

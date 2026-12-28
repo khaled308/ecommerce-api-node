@@ -18,6 +18,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret";
 process.env.PAYMOB_HMAC_SECRET = process.env.PAYMOB_HMAC_SECRET || "test-hmac-secret";
 
 const TABLES = [
+  "idempotency_keys",
   "payment_events",
   "order_items",
   "orders",
