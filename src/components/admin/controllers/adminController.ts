@@ -5,6 +5,7 @@ import Product from "../../product/models/Product";
 import Review from "../../review/models/Review";
 import Coupon from "../../coupon/models/Coupon";
 import Cart from "../../cart/models/Cart";
+import { cacheStats, invalidate } from "../../../shared/cache";
 
 class AdminController {
   async summary(req: Request, res: Response) {
@@ -110,8 +111,15 @@ class AdminController {
     if (price !== undefined) product.set("price", price);
     if (stock !== undefined) product.set("stock", stock);
     await product.save();
+    await invalidate("products");
 
     return res.json(product);
+  }
+
+  // Hit and miss counters for the read cache, so a load test (or a bad day in
+  // production) can say how much of the read traffic never reached MySQL.
+  async cacheStats(_req: Request, res: Response) {
+    return res.json(cacheStats());
   }
 
   async getCoupons(req: Request, res: Response) {

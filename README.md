@@ -15,6 +15,7 @@ The first request after a quiet spell can take a few seconds while the database 
 - JWT in an httpOnly cookie, with role-based admin routes
 - Swagger UI serving `swagger.yaml` at `/api-docs`
 - Cloudinary for product images, Nodemailer for the password reset email
+- Redis (ioredis) as a read cache in front of the product and category endpoints
 
 ## Run it locally
 
@@ -43,7 +44,10 @@ MYSQL_PASSWORD=
 MYSQL_DATABASE=ecommerce
 JWT_SECRET=change-this
 WEBSITE_URL=http://localhost:8000
+REDIS_URL=redis://127.0.0.1:6379
 ```
+
+`REDIS_URL` is optional: without it every read goes straight to MySQL, and the API behaves exactly as it did before the cache existed.
 
 The Cloudinary and mail settings in `.env.example` are only needed for image upload and the password reset email. The API runs without them.
 
@@ -123,6 +127,41 @@ Every route below requires the `access_token` cookie of a user whose `role` is `
 | GET | `/api/admin/coupons` | Coupons |
 | GET | `/api/admin/reviews` | Reviews, newest first |
 
+## Caching
+
+Product and category reads go through a cache-aside layer (`src/shared/cache`). The cache is Redis when `REDIS_URL` is set, an in-process map when `CACHE_STORE=memory`, and nothing at all otherwise.
+
+| Endpoint | Cache key | TTL |
+| --- | --- | --- |
+| `GET /api/products` | `ecom:cache:v1:products:v<version>:list:<sha1 of the query string>` | 60 s |
+| `GET /api/products/:id` | `ecom:cache:v1:products:v<version>:item:<id>` | 60 s |
+| `GET /api/categories` | `ecom:cache:v1:categories:v<version>:list:<sha1 of the query string>` | 300 s |
+| `GET /api/categories/:id` | `ecom:cache:v1:categories:v<version>:item:<id>` | 300 s |
+
+Two decisions carry the correctness of the whole thing:
+
+- **The query string is part of the key.** `?page=2&sort=price` and `?page=3` are different entries, so a filter, a sort or a page can never be served from someone else's cache entry.
+- **Writes invalidate by version, not by deleting keys.** `INCR ecom:cache:v1:version:products` makes every key built on the previous version unreachable in one round trip, and the old entries simply expire. A write therefore never walks the keyspace (`KEYS`/`SCAN` on a live cache is how you take a site down), and a read that was already loading from MySQL when the write landed stores its value under a version nobody reads any more.
+
+Writes that bump the version: creating, updating or deleting a product (including the admin price/stock patch), creating an order (it decrements stock inside its transaction), and creating, updating or deleting a category (a deleted category nulls its products' `category_id`).
+
+If Redis is down the API keeps answering from MySQL: commands fail fast (`enableOfflineQueue: false`, `maxRetriesPerRequest: 1`), every failure is counted and swallowed, and the client reconnects on its own. There is a test that points the cache at a closed port and asserts the endpoints still return 200 with real data.
+
+`GET /api/admin/cache/stats` (admin) reports hits, misses, errors, invalidations and the hit rate of the running process.
+
+## Idempotent order creation
+
+`POST /api/orders` accepts an `Idempotency-Key` header (8-255 characters of letters, digits, `.`, `_`, `:` or `-`). A retry that carries the same key returns the response the first request stored instead of creating a second order, with `Idempotency-Replayed: true` on the response. Requests without the header behave as before.
+
+How it works, in `idempotency_keys`:
+
+1. The request claims the key by inserting a row with `status = in_progress`. The unique index on `(user_id, idempotency_key)` is the lock, so two requests that arrive at the same moment cannot both win - the database rejects the second insert, and the loser waits for the winner's response (up to 2 s) instead of racing it.
+2. On success the row is completed with the status code and the response body, which is what a later retry replays.
+3. On failure the row is deleted, so the client's retry gets a real attempt instead of a replay of the failure.
+4. The same key with a different body is refused with `422`, because replaying a different order's response would be a lie.
+
+The payment callback keeps its own protection: the unique index on `(provider, provider_transaction_id)` still makes a replayed Paymob callback a no-op.
+
 ## Tests
 
 The suite is integration tests with Supertest against the real Express app and a real MySQL database. It never touches the demo data: point `MYSQL_TEST_*` at a separate database and the tests create the schema themselves on every run.
@@ -133,13 +172,13 @@ MYSQL_TEST_USER=root MYSQL_TEST_PASSWORD= \
 MYSQL_TEST_DATABASE=ecommerce_test npm test
 ```
 
-Result on 26 December 2026, against a remote MySQL instance: 14 tests, 14 passed, 87 seconds.
+Result on 28 December 2026, against a local MySQL 8.0.40: 51 tests, 51 passed, 20 seconds. That is the original 33 plus 11 for the cache and 7 for idempotent order creation; the Redis tests use the in-process store or a deliberately dead port, so the suite still needs nothing but MySQL.
 
 The tests assert what they are named for: that a login response carries no password hash and the stored hash is really a bcrypt hash, that a wrong password is rejected with 400, that a missing token gets 401 on the cart and on every admin route, that a non-admin session is refused by the admin routes, that a product that does not exist returns 404, that an admin price update changes the row in the database, and that the user list ships without hashes.
 
 ## What is not built yet
 
-- **No orders and no checkout.** Carts exist, but nothing turns a cart into an order, so there is no order history, no payment and no revenue to report.
+- **No checkout from the cart.** Orders are created from a list of items (`POST /api/orders`), which decrements stock inside one transaction, and a payment can be started for a pending order; nothing converts an existing cart into an order, and there is no refund path.
 - **No CI.** The tests run locally; nothing runs them on push yet.
 - **Product images need Cloudinary credentials.** Without them, creating a product with an image fails; products without an image work fine. Uploads are limited to 4 MB and to JPEG, PNG or WebP; anything else is refused with a 400 before it reaches storage. On the hosted demo the platform caps a request body at 4.5 MB, so a very large upload is refused by the host before the application sees it.
 - **Password reset returns the token in the response.** No mail provider is wired up yet, so `POST /api/auth/create-reset-password-token` hands the token back in the JSON body instead of only emailing it. That means the reset flow does not prove the requester owns the inbox. With SMTP configured, the token would go out by email and never appear in a response.

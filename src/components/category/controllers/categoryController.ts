@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import categoryService from "../services/categoryService";
 import ApiFeatures from "../../../shared/services/ApiFeatures";
 import Category from "../models/Category";
+import { cacheAside, queryKey } from "../../../shared/cache";
 
 class CategoryController {
   async createCategory(req: Request, res: Response) {
@@ -11,15 +12,18 @@ class CategoryController {
   }
 
   async getCategories(req: Request, res: Response) {
-    const apiFeatures = new ApiFeatures(Category, req.query);
-    const results = await apiFeatures.run();
+    const results = await cacheAside("categories", ["list", queryKey(req.query)], () =>
+      new ApiFeatures(Category, req.query).run()
+    );
 
     return res.json(results);
   }
 
   async getCategory(req: Request, res: Response) {
     const { id } = req.params;
-    const category = await categoryService.getCategory({ id: +id });
+    const category = await cacheAside("categories", ["item", String(+id || id)], () =>
+      categoryService.getCategory({ id: +id })
+    );
 
     if (!category)
       return res.status(404).json({ message: "Category not found" });

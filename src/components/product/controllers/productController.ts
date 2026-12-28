@@ -3,6 +3,7 @@ import productService from "../services/productService";
 import uploadFile from "../../../shared/services/uploadFile";
 import ApiFeatures from "../../../shared/services/ApiFeatures";
 import Product from "../models/Product";
+import { cacheAside, queryKey } from "../../../shared/cache";
 
 class ProductController {
   async createProduct(req: Request, res: Response) {
@@ -21,15 +22,20 @@ class ProductController {
   }
 
   async getProducts(req: Request, res: Response) {
-    const apiFeatures = new ApiFeatures(Product, req.query);
-    const results = await apiFeatures.run();
+    // The full query string is part of the cache key, so paging, sorting,
+    // field selection and filters each keep their own entry.
+    const results = await cacheAside("products", ["list", queryKey(req.query)], () =>
+      new ApiFeatures(Product, req.query).run()
+    );
 
     return res.json(results);
   }
 
   async getProduct(req: Request, res: Response) {
     const { id } = req.params;
-    const product = await productService.getProduct(+id);
+    const product = await cacheAside("products", ["item", String(+id || id)], () =>
+      productService.getProduct(+id)
+    );
 
     if (!product) return res.status(404).json({ message: "Product not found" });
     return res.json(product);

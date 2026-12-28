@@ -1,10 +1,12 @@
 import ProductInterface from "../interfaces/ProductInterface";
 import Product from "../models/Product";
+import { invalidate } from "../../../shared/cache";
 
 class ProductService {
   async createProduct(data: Omit<ProductInterface, "id">) {
     try {
       const product = await Product.create(data);
+      await invalidate("products");
 
       return product;
     } catch (error) {
@@ -34,10 +36,11 @@ class ProductService {
 
   async updateProduct(id: number, data: Omit<ProductInterface, "id">) {
     try {
-      await Product.update(data, {
+      const [affected] = await Product.update(data, {
         where: { id },
       });
       const product = await Product.findByPk(id);
+      if (affected > 0) await invalidate("products");
       return product;
     } catch (error) {
       console.log(error);
@@ -49,6 +52,7 @@ class ProductService {
       const product = await Product.destroy({
         where: { id },
       });
+      if (product > 0) await invalidate("products");
       return product;
     } catch (error) {
       console.log(error);

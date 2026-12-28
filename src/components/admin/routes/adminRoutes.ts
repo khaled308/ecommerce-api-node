@@ -17,6 +17,7 @@ adminRoutes.patch("/users/:id", adminController.updateUser);
 adminRoutes.get("/products", adminController.getProducts);
 adminRoutes.patch("/products/:id", adminController.updateProduct);
 
+adminRoutes.get("/cache/stats", adminController.cacheStats);
 adminRoutes.get("/coupons", adminController.getCoupons);
 adminRoutes.get("/reviews", adminController.getReviews);
 

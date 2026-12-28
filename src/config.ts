@@ -31,6 +31,12 @@ export default {
   paymobIntegrationId: process.env.PAYMOB_INTEGRATION_ID,
   paymobIframeId: process.env.PAYMOB_IFRAME_ID,
   paymobHmacSecret: process.env.PAYMOB_HMAC_SECRET,
+  // cache
+  redisUrl: process.env.REDIS_URL,
+  cacheStore: process.env.CACHE_STORE,
+  cacheEnabled: process.env.CACHE_ENABLED !== "false",
+  cacheTtlProducts: Number(process.env.CACHE_TTL_PRODUCTS || 60),
+  cacheTtlCategories: Number(process.env.CACHE_TTL_CATEGORIES || 300),
   // website url
   websiteURL: process.env.WEBSITE_URL!,
 };

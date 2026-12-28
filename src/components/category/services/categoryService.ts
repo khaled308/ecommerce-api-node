@@ -1,10 +1,12 @@
 import { CategoryInterface } from "../interfaces/CategoryInterface";
 import Category from "../models/Category";
+import { invalidate } from "../../../shared/cache";
 
 class CategoryService {
   async createCategory({ name, parentId }: CategoryInterface) {
     try {
       const category = await Category.create({ name, parentId });
+      await invalidate("categories");
       return category;
     } catch (err) {
       console.log(err);
@@ -31,8 +33,9 @@ class CategoryService {
 
   async updateCategory({ id, name, parentId }: CategoryInterface) {
     try {
-      await Category.update({ name, parentId }, { where: { id } });
+      const [affected] = await Category.update({ name, parentId }, { where: { id } });
       const category = await Category.findByPk(id);
+      if (affected > 0) await invalidate("categories");
       return category;
     } catch (err) {
       console.log(err);
@@ -42,6 +45,11 @@ class CategoryService {
   async deleteCategory({ id }: CategoryInterface) {
     try {
       const category = await Category.destroy({ where: { id } });
+      if (category > 0) {
+        await invalidate("categories");
+        // Deleting a category sets its products' category_id to NULL.
+        await invalidate("products");
+      }
       return category;
     } catch (err) {
       console.log(err);

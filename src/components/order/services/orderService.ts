@@ -2,6 +2,7 @@ import sequelize from "../../../db";
 import Product from "../../product/models/Product";
 import Order from "../models/Order";
 import OrderItem from "../models/OrderItem";
+import { invalidate } from "../../../shared/cache";
 
 export const ALLOWED_TRANSITIONS: Record<string, string[]> = {
   pending: ["paid", "cancelled"],
@@ -21,7 +22,7 @@ class OrderService {
   // the same transaction that creates the order, with the product row locked,
   // so two buyers cannot take the same last unit.
   async createOrder(userId: number, lines: OrderLine[]) {
-    return sequelize.transaction(async (transaction) => {
+    const result = await sequelize.transaction(async (transaction) => {
       let total = 0;
       const items: { productId: number; quantity: number; unitPrice: number }[] = [];
       const names: Record<number, string> = {};
@@ -81,6 +82,13 @@ class OrderService {
         })),
       };
     });
+
+    // Stock changed, so the cached product reads are stale. This runs after the
+    // transaction commits: bumping earlier could let a read fill the cache from
+    // the pre-commit snapshot.
+    await invalidate("products");
+
+    return result;
   }
 
   async listForUser(userId: number) {
