@@ -47,7 +47,7 @@ Modules: `admin`, `auth`, `cart`, `category`, `coupon`, `order`, `payment`, `pro
 - Cache-aside layer with a Redis store or an in-process memory store
 - Mail through SMTP or Resend
 - Paymob payment adapter with an HMAC-signed webhook
-- Cloudinary for product images
+- Cloudinary for product images, or `public/uploads` served at `/uploads` when it is not configured
 - Vitest + Supertest integration tests against a real MySQL database
 
 ## Run it locally
@@ -105,7 +105,7 @@ Seeded accounts: `user1@example.com` / `123456` (role `user`) and `admin@example
 
 ## API surface
 
-The OpenAPI document covers 13 paths.
+The OpenAPI document covers 14 paths.
 
 | Area | Endpoints |
 | --- | --- |
@@ -116,16 +116,18 @@ The OpenAPI document covers 13 paths.
 | Wishlist | `GET /api/wishlist`, `POST /api/wishlist`, `DELETE /api/wishlist/:productId`, `DELETE /api/wishlist` |
 | Cart | `GET /api/cart`, `POST /api/cart`, `PUT /api/cart/:productId`, `DELETE /api/cart/:productId`, `DELETE /api/cart` |
 | Coupons | `GET /api/coupons`, `POST /api/coupons`, `PUT /api/coupons/:id`, `DELETE /api/coupons/:id` (admin) |
-| Orders | `POST /api/orders` with an `Idempotency-Key` header, `GET /api/orders`, `GET /api/orders/:id`, `PATCH /api/orders/:id/status` (admin) |
+| Orders | `POST /api/orders` with an `Idempotency-Key` header, `POST /api/orders/from-cart` (checkout), `GET /api/orders`, `GET /api/orders/:id`, `PATCH /api/orders/:id/status` (admin) |
 | Payments | `POST /api/payments/orders/:id/pay`, `POST /api/payments/paymob/webhook` (HMAC verified) |
 | Admin | `GET /api/admin/analytics/summary`, `/analytics/users`, `/analytics/carts`, `/analytics/top-wishlisted`, `GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/products`, `PATCH /api/admin/products/:id`, `GET /api/admin/coupons`, `GET /api/admin/reviews` |
 | Health | `GET /api/health` |
 
-Cart, coupon, order and payment routes are implemented and mounted but are not yet in the OpenAPI document.
+Cart, coupon, order and payment routes are implemented and mounted; of those, only `POST /api/orders/from-cart` is in the OpenAPI document so far.
 
 ### Order creation
 
 `POST /api/orders` takes an `Idempotency-Key` header (8–255 characters of letters, digits, `.`, `-`, `_`, `:`). The order, its items and the stock decrement happen in one transaction with the product rows locked, and the response is stored against the key. A retry with the same key and the same body returns the stored response instead of creating a second order; the same key with a different body returns 409.
+
+`POST /api/orders/from-cart` is the same flow with the lines taken from the caller's cart instead of the request body: the cart row is locked, its items become the order, stock is taken with the product rows locked, and the cart is emptied, all in one transaction. It takes the same `Idempotency-Key`. Because a successful checkout empties the cart, the key is fingerprinted on the buyer alone, so a retry replays the first order instead of answering that the cart is empty.
 
 ## Environment variables
 
@@ -152,18 +154,16 @@ MYSQL_TEST_USER=root MYSQL_TEST_PASSWORD= \
 MYSQL_TEST_DATABASE=ecommerce_test npx vitest run
 ```
 
-The suite covers authentication (no password hash in responses, bcrypt hashes stored, wrong password rejected), authorisation (401 without a token, 401 for a non-admin on admin routes), product 404s, admin price updates reaching the database, the cache layer, idempotent order creation, the mail module and the payment flow.
+The suite covers authentication (no password hash in responses, bcrypt hashes stored, wrong password rejected), authorisation (401 without a token, 401 for a non-admin on admin routes), product 404s, admin price updates reaching the database, the cache layer, idempotent order creation, checkout from the cart (stock taken, cart emptied, replay, insufficient stock), the image fallback without Cloudinary, the password reset response, the mail module and the payment flow.
 
 CI runs on every push and pull request: MySQL 8 service, install, `npm run build`, `npm test`, then a deploy to Vercel on `main`. The workflow file is `.github/workflows/ci.yml`; it expects `build` and `test` scripts in `package.json`.
 
 ## Known gaps
 
-- `package.json` has no `build` or `test` script, and does not declare `vitest`, `supertest` or the type packages the tests import. Use `npx tsc` and `npx vitest run`, or add the scripts and dependencies.
-- `npm run migrate` skips the order and payment modules; run those migration paths explicitly (see above).
-- No checkout UI and no frontend; this is an API only.
-- Password reset returns the token in the response when no mail provider is configured, so it does not prove the requester owns the inbox. With SMTP or Resend configured the token goes out by email.
-- Product images need Cloudinary credentials. Uploads are limited to 4 MB and to JPEG, PNG or WebP.
-- On the hosted demo the platform caps a request body at 4.5 MB, so a very large upload is refused before the application sees it.
+- No frontend: this is an API only, and checkout is an endpoint rather than a page.
+- No refund path. An order can be created from a list of items or from the cart, both take the stock inside one transaction, and a payment can be started for a pending order; nothing refunds a payment.
+- The reset email needs a mail provider. `POST /api/auth/create-reset-password-token` never returns the token and answers the same way whether or not the address has an account; with SMTP or Resend configured the link goes out by email, and without either the token is written to the server log only.
+- Product images work without Cloudinary: without `CLOUDINARY_*` the file is written to `public/uploads` and served from `/uploads`, and a product can be created with a plain `image` URL or no image at all. Uploads are limited to 4 MB and to JPEG, PNG or WebP. A serverless host has no writable disk, so the hosted demo needs the Cloudinary keys to accept an upload, and that host caps a request body at 4.5 MB.
 
 ## What I learned
 
