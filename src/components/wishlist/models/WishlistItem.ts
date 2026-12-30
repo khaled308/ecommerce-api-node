@@ -4,11 +4,11 @@ import Wishlist from "./Wishlist";
 import Product from "../../product/models/Product";
 
 class WishlistItem extends Model {
-  public id!: number;
-  public wishlistId!: number;
-  public productId!: number;
-  public readonly createdAt!: Date;
-  public readonly updatedAt!: Date;
+  declare id: number;
+  declare wishlistId: number;
+  declare productId: number;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
 }
 
 WishlistItem.init(

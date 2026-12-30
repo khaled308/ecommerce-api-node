@@ -2,12 +2,12 @@ import { Model, DataTypes } from "sequelize";
 import sequelize from "../../../db";
 
 class Coupon extends Model {
-  public id!: number;
-  public name!: string;
-  public discount!: number;
-  public expiresAt!: Date;
-  public readonly createdAt!: Date;
-  public readonly updatedAt!: Date;
+  declare id: number;
+  declare name: string;
+  declare discount: number;
+  declare expiresAt: Date;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
 }
 
 Coupon.init(

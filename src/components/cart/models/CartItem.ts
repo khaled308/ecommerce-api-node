@@ -3,12 +3,12 @@ import sequelize from "../../../db";
 import Product from "../../product/models/Product";
 
 class CartItem extends Model {
-  public id!: number;
-  public cartId!: number;
-  public productId!: number;
-  public quantity!: number;
-  public readonly createdAt!: Date;
-  public readonly updatedAt!: Date;
+  declare id: number;
+  declare cartId: number;
+  declare productId: number;
+  declare quantity: number;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
 }
 
 CartItem.init(

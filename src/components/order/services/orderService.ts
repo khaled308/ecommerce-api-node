@@ -102,9 +102,9 @@ class OrderService {
         throw error;
       }
 
-      // Read through get(): the model declares class fields that shadow the
-      // Sequelize getters, so product.stock and product.price come back
-      // undefined on an instance fetched here.
+      // Read through get() rather than the property: an attribute read that
+      // goes through Sequelize cannot be shadowed by a class field declared on
+      // the model.
       const stock = Number(product.get("stock"));
       const price = Number(product.get("price"));
 

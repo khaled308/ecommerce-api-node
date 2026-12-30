@@ -4,10 +4,10 @@ import User from "../../user/models/User";
 import CartItem from "./CartItem";
 
 class Cart extends Model {
-  public id!: number;
-  public userId!: number;
-  public readonly createdAt!: Date;
-  public readonly updatedAt!: Date;
+  declare id: number;
+  declare userId: number;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
 }
 
 Cart.init(
