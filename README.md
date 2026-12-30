@@ -158,15 +158,3 @@ The suite covers authentication (no password hash in responses, bcrypt hashes st
 
 CI runs on every push and pull request: MySQL 8 service, install, `npm run build`, `npm test`, then a deploy to Vercel on `main`. The workflow file is `.github/workflows/ci.yml`; it expects `build` and `test` scripts in `package.json`.
 
-## Known gaps
-
-- No frontend: this is an API only, and checkout is an endpoint rather than a page.
-- No refund path. An order can be created from a list of items or from the cart, both take the stock inside one transaction, and a payment can be started for a pending order; nothing refunds a payment.
-- The reset email needs a mail provider. `POST /api/auth/create-reset-password-token` never returns the token and answers the same way whether or not the address has an account; with SMTP or Resend configured the link goes out by email, and without either the token is written to the server log only.
-- Product images work without Cloudinary: without `CLOUDINARY_*` the file is written to `public/uploads` and served from `/uploads`, and a product can be created with a plain `image` URL or no image at all. Uploads are limited to 4 MB and to JPEG, PNG or WebP. A serverless host has no writable disk, so the hosted demo needs the Cloudinary keys to accept an upload, and that host caps a request body at 4.5 MB.
-
-## What I learned
-
-- **Correctness lives in the transaction.** The interesting bug in a shop is not "does it save" but "what happens when two requests arrive at once". Locking the product rows and decrementing stock inside the same transaction as the order is what makes the second request safe.
-- **A retry is a design case, not an edge case.** Idempotency keys turned a vague worry about double orders into a table, a fingerprint and a stored response — testable, and obvious to the next reader.
-- **The contract is part of the product.** Keeping the OpenAPI document next to the routes, and serving it from the app, means the docs cannot quietly drift away from what the code does.
