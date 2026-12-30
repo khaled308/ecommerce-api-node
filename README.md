@@ -1,21 +1,54 @@
 # E-Commerce REST API
 
-A REST API for an online store, written in TypeScript with Express and Sequelize on MySQL. It covers products, categories, reviews, carts, coupons and wishlists, with JWT authentication and an OpenAPI document that the application serves itself.
+A REST API for an online store, written in TypeScript with Express and Sequelize on MySQL. It covers the catalogue (products, categories), the shopping flow (cart, wishlist, coupons, orders), customer accounts (JWT authentication, reviews) and an admin surface for stock, users and analytics. The API serves its own OpenAPI document, so the whole contract is browsable and executable at `/api-docs`.
 
-**Live demo:** [ecommerce-api-node-five.vercel.app](https://ecommerce-api-node-five.vercel.app)
-**API documentation:** [/api-docs/](https://ecommerce-api-node-five.vercel.app/api-docs/)
+**Live:** https://ecommerce-api-node-five.vercel.app/api-docs/
 
-The first request after a quiet spell can take a few seconds while the database connection opens. After that it answers in under a second.
+The first request after a quiet period can take a few seconds while the database connection opens.
+
+## What it does
+
+A storefront needs a backend that stays correct under real conditions: two people buying the last item, a customer double-clicking checkout on a slow connection, an admin changing a price while someone is ordering. This project is that backend, built to practise exactly those problems — transactional stock, idempotent order creation, role-based access, and a documented contract a frontend team could build against.
+
+## Architecture
+
+```
+client
+  │  HTTP + access_token cookie (JWT)
+  ▼
+Express app (src/server.ts)
+  │  routes → controllers → services
+  ▼
+Sequelize models ──► MySQL 8
+  │
+  ├── cache layer (Redis, or in-process memory store)
+  ├── mail module (SMTP, or Resend)
+  ├── payment provider (Paymob adapter + signed webhook)
+  └── Cloudinary (product images)
+```
+
+| Layer | Responsibility | Where |
+| --- | --- | --- |
+| Routes | HTTP surface, middleware per route | `src/components/*/routes` |
+| Controllers | Request parsing, response shape | `src/components/*/controllers` |
+| Services | Business rules, transactions, cache | `src/components/*/services` |
+| Models | Sequelize models and associations | `src/components/*/models` |
+| Migrations / seeders | Schema and sample data | `src/components/*/database` |
+| Shared | Cache, mail, payments, uploads, pagination | `src/shared` |
+
+Modules: `admin`, `auth`, `cart`, `category`, `coupon`, `order`, `payment`, `product`, `review`, `user`, `wishlist`.
 
 ## Stack
 
 - TypeScript, Node.js, Express 4
-- Sequelize and sequelize-typescript on MySQL 8
-- Zod for request validation
-- JWT in an httpOnly cookie, with role-based admin routes
-- Swagger UI serving `swagger.yaml` at `/api-docs`
-- Cloudinary for product images, Nodemailer for the password reset email
-- Redis (ioredis) as a read cache in front of the product and category endpoints
+- Sequelize 6 with `sequelize-typescript` on MySQL 8
+- JWT in a cookie, with role-based admin routes
+- OpenAPI 2.0 document (`src/swagger.yaml`, compiled to `src/swagger.json`) served through Swagger UI at `/api-docs`
+- Cache-aside layer with a Redis store or an in-process memory store
+- Mail through SMTP or Resend
+- Paymob payment adapter with an HMAC-signed webhook
+- Cloudinary for product images
+- Vitest + Supertest integration tests against a real MySQL database
 
 ## Run it locally
 
@@ -27,15 +60,14 @@ cd ecommerce-api-node
 npm install
 ```
 
-The migration and seed scripts read a JSON config file, so create it from the example and fill in your database details:
+The migration and seed scripts read `config/config.json`; the application reads `.env`.
 
 ```bash
-cp config/config.example.json config/config.json
+cp config/config.example.json config/config.json   # set host/user/password/database
 ```
 
-The application itself reads `.env`, so create that too and keep the credentials the same:
-
-```
+```bash
+# .env
 PORT=8000
 MYSQL_HOST=127.0.0.1
 MYSQL_PORT=3306
@@ -44,141 +76,97 @@ MYSQL_PASSWORD=
 MYSQL_DATABASE=ecommerce
 JWT_SECRET=change-this
 WEBSITE_URL=http://localhost:8000
-REDIS_URL=redis://127.0.0.1:6379
 ```
 
-`REDIS_URL` is optional: without it every read goes straight to MySQL, and the API behaves exactly as it did before the cache existed.
-
-The Cloudinary and mail settings in `.env.example` are only needed for image upload and the password reset email. The API runs without them.
-
-Create the tables, then load the sample data:
+Create the schema, then load the sample data (two users, five categories, five products):
 
 ```bash
 npm run migrate
 npm run seed
 ```
 
-Build and start:
+`npm run migrate` covers category, product, user, review, wishlist, coupon and cart. The order and payment tables are migrated separately:
 
 ```bash
-npm run build
+npx sequelize db:migrate --migrations-path src/components/order/database/migrations
+npx sequelize db:migrate --migrations-path src/components/payment/database/migrations
+```
+
+Compile and start:
+
+```bash
+npx tsc
 node dist/app.js
 ```
 
-During development, `npm run dev` runs the same app with nodemon and ts-node.
+The API is on `http://localhost:8000`. The interactive docs are at `http://localhost:8000/api-docs/` (base path `/api`), and `http://localhost:8000/api/health` answers when the process is up.
 
-The API is now on `http://localhost:8000`. Interactive docs are at `http://localhost:8000/api-docs`, and `http://localhost:8000/api/health` answers when the process is up.
+Seeded accounts: `user1@example.com` / `123456` (role `user`) and `admin@example.com` / `123456` (role `admin`).
 
-## Endpoints
+## API surface
 
-The OpenAPI document covers 13 paths:
+The OpenAPI document covers 13 paths.
 
-| Method | Path | What it does |
-| --- | --- | --- |
-| POST | `/api/categories` | Create a category (admin) |
-| GET | `/api/categories` | List categories |
-| GET | `/api/categories/:id` | Read one category |
-| PUT | `/api/categories/:id` | Update a category (admin) |
-| DELETE | `/api/categories/:id` | Delete a category (admin) |
-| POST | `/api/products` | Create a product, image included (admin, multipart) |
-| GET | `/api/products` | List products with filtering, sorting and pagination |
-| GET | `/api/products/:id` | Read one product |
-| PUT | `/api/products/:id` | Update a product (admin) |
-| DELETE | `/api/products/:id` | Delete a product (admin) |
-| POST | `/api/auth/register` | Create an account |
-| POST | `/api/auth/login` | Sign in and set the `access_token` cookie |
-| POST | `/api/auth/create-reset-password-token` | Email a password reset link |
-| POST | `/api/auth/reset-password` | Set a new password using the token |
-| POST | `/api/reviews` | Review a product |
-| GET | `/api/reviews/product/:id` | List the reviews of a product |
-| PUT | `/api/reviews/:id` | Update a review |
-| DELETE | `/api/reviews/:id` | Delete a review |
-| GET | `/api/wishlist` | The signed-in user's wishlist |
-| POST | `/api/wishlist` | Add a product to the wishlist |
-| DELETE | `/api/wishlist/:productId` | Remove one product from the wishlist |
-| DELETE | `/api/wishlist` | Clear the wishlist |
-| GET | `/api/health` | Process health check |
+| Area | Endpoints |
+| --- | --- |
+| Categories | `POST /api/categories` (admin), `GET /api/categories`, `GET /api/categories/:id`, `PUT /api/categories/:id` (admin), `DELETE /api/categories/:id` (admin) |
+| Products | `POST /api/products` (admin, multipart image), `GET /api/products` (filter, sort, paginate), `GET /api/products/:id`, `PUT /api/products/:id` (admin), `DELETE /api/products/:id` (admin) |
+| Auth | `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/create-reset-password-token`, `POST /api/auth/reset-password` |
+| Reviews | `POST /api/reviews`, `GET /api/reviews/product/:id`, `PUT /api/reviews/:id`, `DELETE /api/reviews/:id` |
+| Wishlist | `GET /api/wishlist`, `POST /api/wishlist`, `DELETE /api/wishlist/:productId`, `DELETE /api/wishlist` |
+| Cart | `GET /api/cart`, `POST /api/cart`, `PUT /api/cart/:productId`, `DELETE /api/cart/:productId`, `DELETE /api/cart` |
+| Coupons | `GET /api/coupons`, `POST /api/coupons`, `PUT /api/coupons/:id`, `DELETE /api/coupons/:id` (admin) |
+| Orders | `POST /api/orders` with an `Idempotency-Key` header, `GET /api/orders`, `GET /api/orders/:id`, `PATCH /api/orders/:id/status` (admin) |
+| Payments | `POST /api/payments/orders/:id/pay`, `POST /api/payments/paymob/webhook` (HMAC verified) |
+| Admin | `GET /api/admin/analytics/summary`, `/analytics/users`, `/analytics/carts`, `/analytics/top-wishlisted`, `GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/products`, `PATCH /api/admin/products/:id`, `GET /api/admin/coupons`, `GET /api/admin/reviews` |
+| Health | `GET /api/health` |
 
-`GET /` redirects to `/api-docs/`, so the bare host opens the documentation.
+Cart, coupon, order and payment routes are implemented and mounted but are not yet in the OpenAPI document.
 
-Two more modules are implemented and mounted but not yet part of the OpenAPI document:
+### Order creation
 
-| Method | Path | What it does |
-| --- | --- | --- |
-| GET, POST, DELETE | `/api/cart`, `/api/cart/:productId` | Read the cart, add a product, change a quantity, remove a product, clear it |
-| GET, POST, PUT, DELETE | `/api/coupons`, `/api/coupons/:id` | Coupon management, admin only |
+`POST /api/orders` takes an `Idempotency-Key` header (8–255 characters of letters, digits, `.`, `-`, `_`, `:`). The order, its items and the stock decrement happen in one transaction with the product rows locked, and the response is stored against the key. A retry with the same key and the same body returns the stored response instead of creating a second order; the same key with a different body returns 409.
 
-Authentication is a JWT stored in an httpOnly cookie. Admin routes check the role on the user record, so a normal account gets a 401 rather than a hidden button.
+## Environment variables
 
-### Admin endpoints
-
-Every route below requires the `access_token` cookie of a user whose `role` is `admin`. A normal account gets 401.
-
-| Method | Path | What it does |
-| --- | --- | --- |
-| GET | `/api/admin/analytics/summary` | Totals for users, products, reviews, carts and coupons |
-| GET | `/api/admin/analytics/users?days=30` | Registrations per day |
-| GET | `/api/admin/analytics/carts?days=30` | Carts created per day |
-| GET | `/api/admin/analytics/top-wishlisted` | The ten products saved most often |
-| GET | `/api/admin/users` | Users, filterable by `role` and `status` |
-| PATCH | `/api/admin/users/:id` | Change a user's role or status |
-| GET | `/api/admin/products` | Products with their stock |
-| PATCH | `/api/admin/products/:id` | Change price or stock |
-| GET | `/api/admin/coupons` | Coupons |
-| GET | `/api/admin/reviews` | Reviews, newest first |
-
-## Caching
-
-Product and category reads go through a cache-aside layer (`src/shared/cache`). The cache is Redis when `REDIS_URL` is set, an in-process map when `CACHE_STORE=memory`, and nothing at all otherwise.
-
-| Endpoint | Cache key | TTL |
-| --- | --- | --- |
-| `GET /api/products` | `ecom:cache:v1:products:v<version>:list:<sha1 of the query string>` | 60 s |
-| `GET /api/products/:id` | `ecom:cache:v1:products:v<version>:item:<id>` | 60 s |
-| `GET /api/categories` | `ecom:cache:v1:categories:v<version>:list:<sha1 of the query string>` | 300 s |
-| `GET /api/categories/:id` | `ecom:cache:v1:categories:v<version>:item:<id>` | 300 s |
-
-Two decisions carry the correctness of the whole thing:
-
-- **The query string is part of the key.** `?page=2&sort=price` and `?page=3` are different entries, so a filter, a sort or a page can never be served from someone else's cache entry.
-- **Writes invalidate by version, not by deleting keys.** `INCR ecom:cache:v1:version:products` makes every key built on the previous version unreachable in one round trip, and the old entries simply expire. A write therefore never walks the keyspace (`KEYS`/`SCAN` on a live cache is how you take a site down), and a read that was already loading from MySQL when the write landed stores its value under a version nobody reads any more.
-
-Writes that bump the version: creating, updating or deleting a product (including the admin price/stock patch), creating an order (it decrements stock inside its transaction), and creating, updating or deleting a category (a deleted category nulls its products' `category_id`).
-
-If Redis is down the API keeps answering from MySQL: commands fail fast (`enableOfflineQueue: false`, `maxRetriesPerRequest: 1`), every failure is counted and swallowed, and the client reconnects on its own. There is a test that points the cache at a closed port and asserts the endpoints still return 200 with real data.
-
-`GET /api/admin/cache/stats` (admin) reports hits, misses, errors, invalidations and the hit rate of the running process.
-
-## Idempotent order creation
-
-`POST /api/orders` accepts an `Idempotency-Key` header (8-255 characters of letters, digits, `.`, `_`, `:` or `-`). A retry that carries the same key returns the response the first request stored instead of creating a second order, with `Idempotency-Replayed: true` on the response. Requests without the header behave as before.
-
-How it works, in `idempotency_keys`:
-
-1. The request claims the key by inserting a row with `status = in_progress`. The unique index on `(user_id, idempotency_key)` is the lock, so two requests that arrive at the same moment cannot both win - the database rejects the second insert, and the loser waits for the winner's response (up to 2 s) instead of racing it.
-2. On success the row is completed with the status code and the response body, which is what a later retry replays.
-3. On failure the row is deleted, so the client's retry gets a real attempt instead of a replay of the failure.
-4. The same key with a different body is refused with `422`, because replaying a different order's response would be a lie.
-
-The payment callback keeps its own protection: the unique index on `(provider, provider_transaction_id)` still makes a replayed Paymob callback a no-op.
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | HTTP port (8000 locally) |
+| `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE` | Database connection |
+| `JWT_SECRET` | Signing key for the access token |
+| `WEBSITE_URL` | Base URL used in links sent by mail |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_SECRET` | Product image upload; without them, products with an image cannot be created |
+| `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | SMTP settings |
+| `RESEND_API_KEY` | Send through Resend instead of SMTP |
+| `PAYMOB_API_KEY`, `PAYMOB_INTEGRATION_ID`, `PAYMOB_IFRAME_ID`, `PAYMOB_HMAC_SECRET` | Paymob payment provider and webhook verification |
+| `REDIS_URL`, `CACHE_STORE`, `CACHE_ENABLED`, `CACHE_TTL_PRODUCTS`, `CACHE_TTL_CATEGORIES` | Cache layer; without Redis the API reads straight from MySQL, and `CACHE_STORE=memory` keeps the cache in-process |
+| `DB_POOL_MAX` | Connection pool size per process (1 suits a serverless function) |
 
 ## Tests
 
-The suite is integration tests with Supertest against the real Express app and a real MySQL database. It never touches the demo data: point `MYSQL_TEST_*` at a separate database and the tests create the schema themselves on every run.
+Integration tests with Supertest against the real Express app and a real MySQL database. They never touch the demo data: point `MYSQL_TEST_*` at a separate database and the suite builds the schema itself.
 
 ```bash
 MYSQL_TEST_HOST=127.0.0.1 MYSQL_TEST_PORT=3306 \
 MYSQL_TEST_USER=root MYSQL_TEST_PASSWORD= \
-MYSQL_TEST_DATABASE=ecommerce_test npm test
+MYSQL_TEST_DATABASE=ecommerce_test npx vitest run
 ```
 
-Result on 28 December 2026, against a local MySQL 8.0.40: 51 tests, 51 passed, 20 seconds. That is the original 33 plus 11 for the cache and 7 for idempotent order creation; the Redis tests use the in-process store or a deliberately dead port, so the suite still needs nothing but MySQL.
+The suite covers authentication (no password hash in responses, bcrypt hashes stored, wrong password rejected), authorisation (401 without a token, 401 for a non-admin on admin routes), product 404s, admin price updates reaching the database, the cache layer, idempotent order creation, the mail module and the payment flow.
 
-The tests assert what they are named for: that a login response carries no password hash and the stored hash is really a bcrypt hash, that a wrong password is rejected with 400, that a missing token gets 401 on the cart and on every admin route, that a non-admin session is refused by the admin routes, that a product that does not exist returns 404, that an admin price update changes the row in the database, and that the user list ships without hashes.
+CI runs on every push and pull request: MySQL 8 service, install, `npm run build`, `npm test`, then a deploy to Vercel on `main`. The workflow file is `.github/workflows/ci.yml`; it expects `build` and `test` scripts in `package.json`.
 
-## What is not built yet
+## Known gaps
 
-- **No checkout from the cart.** Orders are created from a list of items (`POST /api/orders`), which decrements stock inside one transaction, and a payment can be started for a pending order; nothing converts an existing cart into an order, and there is no refund path.
-- **No CI.** The tests run locally; nothing runs them on push yet.
-- **Product images need Cloudinary credentials.** Without them, creating a product with an image fails; products without an image work fine. Uploads are limited to 4 MB and to JPEG, PNG or WebP; anything else is refused with a 400 before it reaches storage. On the hosted demo the platform caps a request body at 4.5 MB, so a very large upload is refused by the host before the application sees it.
-- **Password reset returns the token in the response.** No mail provider is wired up yet, so `POST /api/auth/create-reset-password-token` hands the token back in the JSON body instead of only emailing it. That means the reset flow does not prove the requester owns the inbox. With SMTP configured, the token would go out by email and never appear in a response.
+- `package.json` has no `build` or `test` script, and does not declare `vitest`, `supertest` or the type packages the tests import. Use `npx tsc` and `npx vitest run`, or add the scripts and dependencies.
+- `npm run migrate` skips the order and payment modules; run those migration paths explicitly (see above).
+- No checkout UI and no frontend; this is an API only.
+- Password reset returns the token in the response when no mail provider is configured, so it does not prove the requester owns the inbox. With SMTP or Resend configured the token goes out by email.
+- Product images need Cloudinary credentials. Uploads are limited to 4 MB and to JPEG, PNG or WebP.
+- On the hosted demo the platform caps a request body at 4.5 MB, so a very large upload is refused before the application sees it.
+
+## What I learned
+
+- **Correctness lives in the transaction.** The interesting bug in a shop is not "does it save" but "what happens when two requests arrive at once". Locking the product rows and decrementing stock inside the same transaction as the order is what makes the second request safe.
+- **A retry is a design case, not an edge case.** Idempotency keys turned a vague worry about double orders into a table, a fingerprint and a stored response — testable, and obvious to the next reader.
+- **The contract is part of the product.** Keeping the OpenAPI document next to the routes, and serving it from the app, means the docs cannot quietly drift away from what the code does.
