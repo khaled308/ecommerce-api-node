@@ -1,6 +1,7 @@
 import express from "express";
 import cookieParser from "cookie-parser";
 import cors from "cors";
+import path from "path";
 import categoryRoutes from "./components/category/routes/categoryRoutes";
 import productRoutes from "./components/product/routes/productRoutes";
 import authRoutes from "./components/auth/routes/authRoutes";
@@ -18,6 +19,10 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(cors());
+
+// Product images uploaded without Cloudinary credentials are kept on this
+// machine and served from here, so the URL stored on the product still resolves.
+app.use("/uploads", express.static(path.join(__dirname, "..", "public", "uploads")));
 
 app.get("/api/health", (req, res) => {
   return res.json({ status: "ok" });

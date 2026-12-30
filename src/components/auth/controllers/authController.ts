@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import authService from "../services/authService";
 import mailer from "../../../shared/mail/defaultMailer";
+import { mailIsConfigured } from "../../../shared/mail";
 import config from "../../../config";
 
 class AuthController {
@@ -54,14 +55,30 @@ class AuthController {
       const token = await authService.createResetPasswordTokenService({
         email,
       });
-      void mailer
-        .sendPasswordReset(email, {
-          name: "there",
-          resetUrl: `${config.websiteURL}/reset-password/${token.resetPasswordToken}`,
-        })
-        .catch((err) => console.log("reset email failed", err));
 
-      return res.status(200).json(token);
+      // The token never travels in the response, and the answer is the same
+      // whether or not the address has an account, so this endpoint cannot be
+      // used to find out who is registered.
+      if (token) {
+        const resetUrl = `${config.websiteURL}/reset-password/${token.resetPasswordToken}`;
+
+        if (mailIsConfigured()) {
+          try {
+            await mailer.sendPasswordReset(email, { name: "there", resetUrl });
+          } catch (error) {
+            console.error("reset email failed:", (error as Error).message);
+            console.log(`password reset token for ${email}: ${token.resetPasswordToken}`);
+          }
+        } else {
+          // No mail provider on this machine: the token stays in the server log
+          // so the flow can be finished by hand.
+          console.log(`password reset token for ${email}: ${token.resetPasswordToken}`);
+        }
+      }
+
+      return res.status(200).json({
+        message: "If that address has an account, a reset link is on its way",
+      });
     } catch (err) {
       const { message = "something went wrong" } = err as { message?: string };
       return res.status(400).json({ message });
