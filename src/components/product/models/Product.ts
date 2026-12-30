@@ -4,15 +4,15 @@ import Review from "../../review/models/Review";
 import Category from "../../category/models/Category";
 
 class Product extends Model {
-  public id!: number;
-  public name!: string;
-  public description!: string;
-  public image!: string;
-  public stock!: number;
-  public price!: number;
-  public categoryId!: number;
-  public readonly createdAt!: Date;
-  public readonly updatedAt!: Date;
+  declare id: number;
+  declare name: string;
+  declare description: string;
+  declare image: string;
+  declare stock: number;
+  declare price: number;
+  declare categoryId: number;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
 }
 
 Product.init(

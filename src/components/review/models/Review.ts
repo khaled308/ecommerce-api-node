@@ -4,13 +4,13 @@ import Product from "../../product/models/Product";
 import User from "../../user/models/User";
 
 class Review extends Model {
-  public id!: number;
-  public productId!: number;
-  public userId!: number;
-  public rating!: number;
-  public comment!: string;
-  public readonly createdAt!: Date;
-  public readonly updatedAt!: Date;
+  declare id: number;
+  declare productId: number;
+  declare userId: number;
+  declare rating: number;
+  declare comment: string;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
 }
 
 Review.init(
