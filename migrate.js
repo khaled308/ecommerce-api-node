@@ -2,6 +2,8 @@ const { execSync } = require("child_process");
 
 const base = __dirname + "/src/components";
 
+// Order matters: order_items references products and users, and payment_events
+// references orders, so those two run last.
 const modules = [
   "category",
   "product",
@@ -10,6 +12,8 @@ const modules = [
   "wishlist",
   "coupon",
   "cart",
+  "order",
+  "payment",
 ];
 
 const migration = async () => {
