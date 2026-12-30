@@ -34,15 +34,7 @@ class CartService {
       });
 
       if (!cart) {
-        await Cart.create({ userId });
-        // The instance that comes back from create has no id: the model declares
-        // class fields that shadow Sequelize's getters. Reading the row again is
-        // what makes the cart usable on its very first item.
-        cart = await Cart.findOne({ where: { userId } });
-      }
-
-      if (!cart) {
-        throw new Error("Could not create the cart");
+        cart = await Cart.create({ userId });
       }
 
       const cartId = Number(cart.get("id"));
@@ -52,12 +44,8 @@ class CartService {
       });
 
       if (cartItem) {
-        // Through get()/update(): the model's class fields shadow Sequelize's
-        // getters, so `cartItem.quantity += 1` would write NaN into the object
-        // and leave the stored quantity untouched.
-        await cartItem.update({
-          quantity: Number(cartItem.get("quantity")) + 1,
-        });
+        cartItem.quantity += 1;
+        await cartItem.save();
       } else {
         await CartItem.create({
           cartId,
