@@ -32,6 +32,16 @@ class IdempotencyService {
     return crypto.createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
   }
 
+  // A cart checkout is identified by the buyer alone. Its lines are read inside
+  // the transaction, and a successful checkout empties the cart, so hashing the
+  // lines would make every retry look like a different request.
+  cartFingerprint(userId: number): string {
+    return crypto
+      .createHash("sha256")
+      .update(JSON.stringify({ userId, scope: "cart-checkout" }))
+      .digest("hex");
+  }
+
   async begin(userId: number, key: string, requestHash: string): Promise<BeginResult> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (await this.tryInsert(userId, key, requestHash)) {

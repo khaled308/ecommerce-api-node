@@ -25,6 +25,10 @@
     {
       "name": "wishlist",
       "description": "Wishlist operations"
+    },
+    {
+      "name": "order",
+      "description": "Order operations"
     }
   ],
   "paths": {
@@ -821,6 +825,44 @@
           },
           "500": {
             "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/orders/from-cart": {
+      "post": {
+        "summary": "Check out the cart",
+        "description": "Turns everything in the signed-in user's cart into one order. The order and its items are created, stock is decremented with the product rows locked, and the cart is emptied, all in one transaction. Send an Idempotency-Key header to make a retry return the first order instead of placing a second one.",
+        "tags": [
+          "order"
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "description": "Optional. 8 to 255 characters of letters, digits, dot, dash, underscore or colon. The same key replays the first response instead of placing another order.",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Order created from the cart"
+          },
+          "400": {
+            "description": "The cart is empty, or a product no longer has enough stock"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "404": {
+            "description": "A product in the cart no longer exists"
+          },
+          "409": {
+            "description": "A request with this Idempotency-Key is still in progress"
+          },
+          "422": {
+            "description": "This Idempotency-Key was already used for a different request"
           }
         }
       }
