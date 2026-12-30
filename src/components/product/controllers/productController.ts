@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import productService from "../services/productService";
-import uploadFile from "../../../shared/services/uploadFile";
+import resolveImage from "../../../shared/services/uploadFile";
 import ApiFeatures from "../../../shared/services/ApiFeatures";
 import Product from "../models/Product";
 import { cacheAside, queryKey } from "../../../shared/cache";
@@ -8,16 +8,18 @@ import { cacheAside, queryKey } from "../../../shared/cache";
 class ProductController {
   async createProduct(req: Request, res: Response) {
     try {
-      const imageUrl: any = await uploadFile(req);
+      // A missing image is not a failed product: resolveImage answers undefined
+      // when nothing was sent and falls back to a local file without Cloudinary.
+      const image = await resolveImage(req);
       const product = await productService.createProduct({
         ...req.body,
-        image: imageUrl?.secure_url,
+        image,
       });
 
       return res.json(product);
     } catch (err) {
       console.log(err);
-      return res.status(500).json({ message: "Error uploading image" });
+      return res.status(500).json({ message: "Could not create the product" });
     }
   }
 
@@ -44,9 +46,9 @@ class ProductController {
   async updateProduct(req: Request, res: Response) {
     const { id } = req.params;
 
+    // Only touch the image when one was sent; otherwise the stored one stays.
     if (req.file) {
-      const imageUrl: any = await uploadFile(req);
-      req.body.image = imageUrl?.secure_url;
+      req.body.image = await resolveImage(req);
     }
 
     const product = await productService.updateProduct(+id, req.body);
