@@ -37,8 +37,11 @@ class AuthService {
   async createResetPasswordTokenService({ email = "" }) {
     try {
       const user = await User.findOne({ where: { email } });
+      // An unknown address is not an error here: the controller answers the same
+      // way either way, so the endpoint cannot be used to find out who has an
+      // account.
       if (!user) {
-        throw new Error("User not found");
+        return null;
       }
       const resetPasswordToken = crypto.randomBytes(32).toString("hex");
       const resetPasswordExpire = Date.now() + 3600000;
